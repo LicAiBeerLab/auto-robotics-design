@@ -1,0 +1,56 @@
+# Headless replication image for "Computational Design of Closed Linkages For
+# Robotic Limbs" (IROS 2025), github.com/LicAiBeerLab/auto-robotics-design.
+#
+# The upstream Dockerfile cannot be built: it copies environment_jmoves.yml and
+# meshcat-0.3.2.tar.gz, neither of which is in the repository. This image
+# installs environment.yml's dependencies with versions from the code's era
+# (mid-2025) and runs a short multi-criteria optimisation (pymoo AGE-MOEA-II)
+# of a closed-linkage leg topology, ending with "[demo] RESULT: PASS|FAIL".
+#
+# Build (from the repository root):
+#   docker build -f docker/Dockerfile.demo -t osrr/licaibeerlab__auto-robotics-design:demo .
+# Run the demo (CPU only):
+#   docker run --rm --cpus=3 -e NVIDIA_VISIBLE_DEVICES=void \
+#     osrr/licaibeerlab__auto-robotics-design:demo
+# Options (environment variables): DEMO_PRESETS (bounds_preset indices, default "0 2"),
+#   DEMO_GENERATOR (apps/opt.py generator topologies, default "0 1"), DEMO_RANGE_FIX (1),
+#   DEMO_POP (population, default 16), DEMO_GEN (generations, default 5),
+#   DEMO_OUT (output folder, default: a temporary folder).
+# Run the upstream notebook headless (reduced population/generations):
+#   docker run --rm --cpus=3 -e NVIDIA_VISIBLE_DEVICES=void \
+#     osrr/licaibeerlab__auto-robotics-design:demo bash docker/run_notebook.sh
+
+FROM condaforge/miniforge3:25.3.0-3
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    MPLBACKEND=Agg \
+    PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 \
+    MAKEFLAGS=-j3
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Conda-forge part of environment.yml, pinned to mid-2025 releases.
+RUN mamba install -y -n base -c conda-forge \
+        python=3.10 "numpy=2.2" "scipy=1.15" "matplotlib-base=3.10" \
+        "pinocchio=3.7.0" \
+    && mamba clean -afy
+
+# pip part of environment.yml, pinned to mid-2025 releases.
+RUN pip install --no-cache-dir \
+        "networkx==3.4.2" "pyparsing==3.1.4" "modern-robotics==1.1.1" \
+        "mediapy==1.2.4" "tqdm==4.67.1" "trimesh==4.7.1" "meshcat==0.3.2" \
+        "numba==0.61.2" "joblib==1.5.1" "manifold3d==3.1.1" "pymoo==0.6.1.5" \
+        "dill==0.4.0" "pyyaml==6.0.2" \
+        "git+https://github.com/hauptmech/odio_urdf.git@8039543c5d4d66182f242313402ae84e38a5c8ea" \
+        "papermill==2.6.0" "nbconvert==7.16.6" "ipykernel==6.29.5" "ipywidgets==8.1.7"
+
+RUN useradd -m -s /bin/bash jovyan
+WORKDIR /home/jovyan/auto-robotics-design
+COPY --chown=jovyan:jovyan . .
+RUN pip install --no-cache-dir -e .
+
+USER jovyan
+CMD ["python", "docker/run_demo.py"]
